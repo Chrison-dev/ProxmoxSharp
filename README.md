@@ -75,6 +75,10 @@ from nuget.org with no credentials. CI (`.github/workflows/ci.yml`) runs
 var client  = ProxmoxApi.Create(options);   // token auth + base URL + TLS handling
 var version = await client.Version.GetAsVersionGetResponseAsync();
 var nodes   = await client.Nodes.GetAsNodesGetResponseAsync();
+
+// Wake-on-LAN: the node behind options.BaseUrl SENDS the packet; "desktop-01" is the target.
+// Needs Sys.PowerMgmt on /nodes/desktop-01. Returns the MAC Proxmox used.
+var mac = await NodeWriter.Create(options).WakeOnLanAsync("desktop-01");
 ```
 
 ## CLI (`proxmoxsharp`)
@@ -94,6 +98,7 @@ export PROXMOX_VERIFY_TLS=false
 proxmoxsharp version     # PVE version
 proxmoxsharp nodes       # list nodes
 proxmoxsharp discover    # structured ClusterSnapshot as JSON
+proxmoxsharp node wake desktop-01   # WoL desktop-01, sent by the node PROXMOX_BASE_URL points at
 ```
 
 ## Refresh the schema (new Proxmox release)

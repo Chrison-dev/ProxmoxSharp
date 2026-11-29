@@ -1,10 +1,7 @@
 using System.Globalization;
-using System.Text;
-using System.Text.Json;
 using Microsoft.Kiota.Abstractions;
-using Microsoft.Kiota.Abstractions.Serialization;
 using ProxmoxSharp.Api;
-using ProxmoxSharp.Vm; // ProxmoxApiError (internal, same assembly)
+using ProxmoxSharp.Vm; // QemuWriter (doc cref)
 
 namespace ProxmoxSharp.Lxc;
 
@@ -17,8 +14,8 @@ namespace ProxmoxSharp.Lxc;
 /// like <see cref="QemuWriter.DeleteAsync"/> — they go over the shared Kiota adapter as
 /// raw form requests (same token-auth + TLS as the read client) rather than the typed
 /// builders. All mutating ops return Proxmox's task UPID; poll it with
-/// <see cref="WaitForTaskAsync"/>. The form-send + task-poll helpers intentionally mirror
-/// QemuWriter; hoist a shared base if a third writer ever appears.
+/// <see cref="WaitForTaskAsync"/>. The form send is shared with the other writers
+/// (<see cref="ProxmoxForm"/>); task polling still mirrors QemuWriter.
 /// </para>
 /// </summary>
 public sealed class PctWriter
@@ -102,13 +99,7 @@ public sealed class PctWriter
         }
     }
 
-    // --- internals (mirror QemuWriter) -------------------------------------
-
-    private static readonly Dictionary<string, ParsableFactory<IParsable>> ErrorMapping = new()
-    {
-        ["4XX"] = static _ => new ProxmoxApiError(),
-        ["5XX"] = static _ => new ProxmoxApiError(),
-    };
+    // --- internals ---------------------------------------------------------
 
     private Dictionary<string, object> PathParams(string node, int vmid) => new()
     {
@@ -117,37 +108,8 @@ public sealed class PctWriter
         ["vmid"] = vmid.ToString(CultureInfo.InvariantCulture),
     };
 
-    private async Task<string?> SendFormAsync(
+    private Task<string?> SendFormAsync(
         Method method, string urlTemplate, Dictionary<string, object> pathParams,
-        IReadOnlyDictionary<string, string>? form, CancellationToken ct)
-    {
-        var ri = new RequestInformation(method, urlTemplate, pathParams);
-        ri.Headers.TryAdd("Accept", "application/json");
-        if (form is not null)
-        {
-            var body = string.Join("&", form.Select(kv =>
-                $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-            ri.SetStreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/x-www-form-urlencoded");
-        }
-
-        Stream? stream;
-        try
-        {
-            stream = await _adapter.SendPrimitiveAsync<Stream>(ri, ErrorMapping, cancellationToken: ct).ConfigureAwait(false);
-        }
-        catch (ProxmoxApiError err)
-        {
-            var detail = err.AdditionalData.Count > 0
-                ? string.Join("; ", err.AdditionalData.Select(kv => $"{kv.Key}={kv.Value}"))
-                : "(empty body)";
-            throw new InvalidOperationException(
-                $"Proxmox {method} {urlTemplate} failed (HTTP {err.ResponseStatusCode}): {detail}", err);
-        }
-        if (stream is null) return null;
-        await using var _ = stream.ConfigureAwait(false);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-        return doc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.String
-            ? d.GetString()
-            : null;
-    }
+        IReadOnlyDictionary<string, string>? form, CancellationToken ct) =>
+        ProxmoxForm.SendAsync(_adapter, method, urlTemplate, pathParams, form, ct);
 }

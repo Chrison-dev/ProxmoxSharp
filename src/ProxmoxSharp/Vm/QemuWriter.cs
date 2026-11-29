@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Microsoft.Kiota.Abstractions;
 using Microsoft.Kiota.Abstractions.Serialization;
@@ -147,14 +146,6 @@ public sealed class QemuWriter
 
     // --- internals ---------------------------------------------------------
 
-    // Catch-all error mapping: parse ANY error status into ProxmoxApiError, whose
-    // IAdditionalDataHolder grabs every JSON field Proxmox returned (data/errors/message).
-    private static readonly Dictionary<string, ParsableFactory<IParsable>> ErrorMapping = new()
-    {
-        ["4XX"] = static _ => new ProxmoxApiError(),
-        ["5XX"] = static _ => new ProxmoxApiError(),
-    };
-
     private Dictionary<string, object> PathParams(string node, int vmid) => new()
     {
         ["baseurl"] = BaseUrl,
@@ -164,41 +155,10 @@ public sealed class QemuWriter
 
     private static string Id(int vmid) => vmid.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private async Task<string?> SendFormAsync(
+    private Task<string?> SendFormAsync(
         Method method, string urlTemplate, Dictionary<string, object> pathParams,
-        IReadOnlyDictionary<string, string>? form, CancellationToken ct)
-    {
-        var ri = new RequestInformation(method, urlTemplate, pathParams);
-        ri.Headers.TryAdd("Accept", "application/json");
-        if (form is not null)
-        {
-            var body = string.Join("&", form.Select(kv =>
-                $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value)}"));
-            ri.SetStreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body)), "application/x-www-form-urlencoded");
-        }
-
-        Stream? stream;
-        try
-        {
-            stream = await _adapter.SendPrimitiveAsync<Stream>(ri, ErrorMapping, cancellationToken: ct).ConfigureAwait(false);
-        }
-        catch (ProxmoxApiError err)
-        {
-            // Surface Proxmox's actual error body — the generated client otherwise
-            // throws a bare "no error factory for <code>" and discards the message.
-            var detail = err.AdditionalData.Count > 0
-                ? string.Join("; ", err.AdditionalData.Select(kv => $"{kv.Key}={kv.Value}"))
-                : "(empty body)";
-            throw new InvalidOperationException(
-                $"Proxmox {method} {urlTemplate} failed (HTTP {err.ResponseStatusCode}): {detail}", err);
-        }
-        if (stream is null) return null;
-        await using var _ = stream.ConfigureAwait(false);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-        return doc.RootElement.TryGetProperty("data", out var d) && d.ValueKind == JsonValueKind.String
-            ? d.GetString()
-            : null;
-    }
+        IReadOnlyDictionary<string, string>? form, CancellationToken ct) =>
+        ProxmoxForm.SendAsync(_adapter, method, urlTemplate, pathParams, form, ct);
 }
 
 /// <summary>A PCI device reported by a node (subset relevant to passthrough).</summary>
