@@ -46,7 +46,7 @@ internal static class ProxmoxForm
             // Surface Proxmox's actual error body — the generated client otherwise
             // throws a bare "no error factory for <code>" and discards the message.
             var detail = err.AdditionalData.Count > 0
-                ? string.Join("; ", err.AdditionalData.Select(kv => $"{kv.Key}={kv.Value}"))
+                ? string.Join("; ", err.AdditionalData.Select(kv => $"{kv.Key}={Render(kv.Value)}"))
                 : "(empty body)";
             throw new InvalidOperationException(
                 $"Proxmox {method} {urlTemplate} failed (HTTP {err.ResponseStatusCode}): {detail}", err);
@@ -58,4 +58,22 @@ internal static class ProxmoxForm
             ? d.GetString()
             : null;
     }
+
+    // Kiota keeps a nested error field (Proxmox's per-parameter `errors` object) as an
+    // UntypedNode, whose ToString() is only the type name. Render it so the detail survives.
+    private static string Render(object? value) => value switch
+    {
+        null => "null",
+        UntypedObject o => "{" + string.Join(", ", o.GetValue().Select(kv => $"{kv.Key}={Render(kv.Value)}")) + "}",
+        UntypedArray a => "[" + string.Join(", ", a.GetValue().Select(Render)) + "]",
+        UntypedNull => "null",
+        UntypedString v => v.GetValue() ?? "null",
+        UntypedBoolean v => v.GetValue() ? "true" : "false",
+        UntypedInteger v => v.GetValue().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        UntypedLong v => v.GetValue().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        UntypedDouble v => v.GetValue().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        UntypedFloat v => v.GetValue().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        UntypedDecimal v => v.GetValue().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? "",
+    };
 }
