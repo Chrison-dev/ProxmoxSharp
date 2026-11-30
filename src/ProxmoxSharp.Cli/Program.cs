@@ -1,11 +1,12 @@
 using System.Text.Json;
 using ProxmoxSharp;
 using ProxmoxSharp.Lxc;
+using ProxmoxSharp.Nodes;
 using ProxmoxSharp.Vm;
 
 // proxmoxsharp — a thin CLI over the ProxmoxSharp library.
 //
-// Commands: discover | nodes | version | vm <…> | lxc <start|stop|shutdown|delete>
+// Commands: discover | nodes | version | vm <…> | lxc <start|stop|shutdown|delete> | node wake
 // Config (env): PROXMOX_BASE_URL, PROXMOX_TOKEN_ID, PROXMOX_TOKEN_SECRET,
 //               PROXMOX_VERIFY_TLS (optional, 'false' for self-signed nodes)
 
@@ -34,6 +35,9 @@ if (command is "help" or "-h" or "--help")
           lxc stop     <node> <vmid>     Hard-stop (kill) a container
           lxc shutdown <node> <vmid>     Graceful shutdown (hard-stop fallback)
           lxc delete   <node> <vmid> --confirm [--force] [--no-purge]   Destroy a container
+
+          node wake <node>               Wake-on-LAN <node>; the packet is sent by the node
+                                         PROXMOX_BASE_URL points at (never <node> itself)
 
         Config (env): PROXMOX_BASE_URL, PROXMOX_TOKEN_ID, PROXMOX_TOKEN_SECRET,
                       PROXMOX_VERIFY_TLS (optional, 'false' for self-signed)
@@ -82,8 +86,11 @@ switch (command)
     case "lxc":
         return await RunLxc(args, options);
 
+    case "node":
+        return await RunNode(args, options);
+
     default:
-        Console.Error.WriteLine($"Unknown command '{command}'. Try: discover | nodes | version | vm | lxc");
+        Console.Error.WriteLine($"Unknown command '{command}'. Try: discover | nodes | version | vm | lxc | node");
         return 1;
 }
 
@@ -211,6 +218,22 @@ static async Task<int> RunLxc(string[] args, ProxmoxClientOptions options)
             Console.Error.WriteLine("usage: proxmoxsharp lxc <start|stop|shutdown|delete> <node> <vmid> [--force] [--no-purge] --confirm");
             return 2;
     }
+}
+
+// node wake <node> — wake-on-LAN through the Proxmox API.
+static async Task<int> RunNode(string[] args, ProxmoxClientOptions options)
+{
+    var sub = args.Length > 1 ? args[1].ToLowerInvariant() : "";
+    if (sub != "wake" || args.Length < 3)
+    {
+        Console.Error.WriteLine("usage: proxmoxsharp node wake <node>");
+        return 2;
+    }
+
+    var node = args[2];
+    var mac = await NodeWriter.Create(options).WakeOnLanAsync(node);
+    Console.WriteLine($"Wake-on-LAN sent for {node} via {options.BaseUrl.Host} (MAC {mac ?? "(not reported)"}).");
+    return 0;
 }
 
 static bool TryNodeVmid(string[] args, out string node, out int vmid)

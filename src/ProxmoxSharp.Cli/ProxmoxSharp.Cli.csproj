@@ -13,7 +13,7 @@
     <ToolCommandName>proxmoxsharp</ToolCommandName>
     <PackageId>Chrison.ProxmoxSharp.Cli</PackageId>
     <!-- Co-versioned with the library (SemVer); CI appends -preview.N. -->
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionPrefix>0.1.1</VersionPrefix>
     <Description>CLI for ProxmoxSharp — read and discover Proxmox VE from the shell.</Description>
   </PropertyGroup>
 
